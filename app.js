@@ -1,796 +1,110 @@
-
-const make=(name,min,max,sets=3,rest=90,inc=2.5,body=false)=>({id:crypto.randomUUID(),name,min,max,sets,rest,inc,body});
-
-const defaults=()=>({
-version:1,
-programmeRevision:2,
-start:date(),
-history:[],
-draft:null,
-gyms:['Commercial gym','Work gym'],
-equipment:[
-'Full equipment',
-'Cybex Bravo dual cable trainer and pull-up bar; VR1 Lat/Row; VR1 Leg Extension/Leg Curl; VR1 Multi-Press; dumbbells; kettlebells; resistance bands; step; mats; exercise ball; 2 treadmills; 2 Arc Trainers; Concept2 RowErg; exercise bike'
-],
-plan:[
-{
-day:1,name:'Upper A',gym:0,
-ex:[
-make('Barbell bench press',8,10,3,120),
-make('Lat pulldown',10,12),
-make('Dumbbell shoulder press',8,10,3,90,1),
-make('Seated cable row',10,12),
-make('Dumbbell curl',10,12,2,60,1),
-make('Rope pushdown',10,12,2,60)
-]
-},
-{
-day:2,name:'Lower A',gym:1,
-ex:[
-make('Dumbbell goblet squat',10,12,3,90,2),
-make('Dumbbell Romanian deadlift',10,12,3,90,2),
-make('Cybex leg extension',12,15,3,60),
-make('Cybex seated leg curl',10,12,3,60),
-make('Standing calf raise',12,15,3,60,1),
-make('Dead bug (per side)',8,8,2,60,0,true)
-]
-},
-{
-day:3,name:'Upper B',gym:1,
-ex:[
-make('Cybex chest press',10,12),
-make('Cybex lat pulldown',10,12),
-make('Cybex seated row',10,12),
-make('Cybex shoulder press',10,12,2,90),
-make('Cable lateral raise (per side)',12,15,2,60,1),
-make('Hammer curl',10,12,2,60,1),
-make('Cable tricep pushdown',10,12,2,60)
-]
-},
-{
-day:4,name:'Lower B',gym:0,
-ex:[
-make('Leg press',10,12,3,120,5),
-make('Hack squat',8,10,3,120,5),
-make('Machine hip thrust',10,12),
-make('Lying leg curl',10,12),
-make('Seated calf raise',12,15,3,60),
-make('Bird dog (per side)',8,8,2,60,0,true)
-]
-}
-]
-});
-
-function date(d=new Date()){
-return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`
-}
-
-const parse=d=>new Date(d+'T12:00:00');
-
-const monday=d=>{
-let x=parse(d);
-x.setDate(x.getDate()-(x.getDay()+6)%7);
-return date(x)
-};
-
-const week=()=>Math.max(1,Math.floor((parse(monday(date()))-parse(monday(state.start)))/604800000+.01)+1);
-
-let state;
-
-try{
-state=JSON.parse(localStorage.getItem('trainlog-v1'))||defaults()
-}catch{
-state=defaults()
-}
-
-let tab='Home',timerEnd=0;
-
-const $=id=>document.getElementById(id);
-
-const esc=s=>String(s).replace(/[&<>"']/g,c=>({
-'&':'&amp;',
-'<':'&lt;',
-'>':'&gt;',
-'"':'&quot;',
-"'":'&#39;'
-}[c]));
-
-function save(){
-try{
-localStorage.setItem('trainlog-v1',JSON.stringify(state));
-return true
-}catch{
-alert('Storage failed. Export a backup now.');
-return false
-}
-}
-
-const days=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
-
-function go(t){
-tab=t;
-render()
-}
-
-function btn(t,code,secondary=false){
-return `<button class="${secondary?'secondary':''}" onclick="${code}">${t}</button>`
-}
-
-function prior(e,g){
-return state.history.slice().reverse().flatMap(h=>h.gym===g?h.ex:[]).find(x=>x.id===e.id)
-}
-
-function target(e,g){
-let p=prior(e,g);
-
-if(e.body)return {w:0,msg:'Bodyweight'};
-
-if(!p)return {w:'',msg:'Choose a comfortable starting weight'};
-
-let s=p.logs.filter(x=>x.done),w=s[0]?.w??'';
-
-if(
-s.length&&
-s.every(x=>x.w===w&&x.r>=e.max&&x.rir>=2)&&
-!p.pain&&
-s.length>=e.sets&&
-week()>2&&
-week()!==12
-){
-return {
-w:+w+e.inc,
-msg:'Consider increasing weight if form and recovery are good'
-}
-}
-
-return {
-w,
-msg:p.pain?'Previous pain: review before repeating':'Maintain weight; aim for controlled reps'
-}
-}
-
-function start(i){
-if(state.draft){
-go('Workout');
-return
-}
-
-let p=state.plan[i];
-
-state.draft={
-name:p.name,
-gym:p.gym,
-day:p.day,
-date:date(),
-started:Date.now(),
-ex:p.ex.map(e=>{
-let t=target(e,p.gym);
-
-return {
-...e,
-msg:t.msg,
-pain:false,
-logs:Array.from({
-length:week()<=2||week()===12?Math.min(2,e.sets):e.sets
-},()=>({
-w:t.w,
-r:e.min,
-rir:3,
-done:false
-}))
-}
-})
-};
-
-save();
-go('Workout')
-}
-
-function applyRevisedPlan(){
-if(state.draft){
-alert('Finish or discard your active workout first.');
-return
-}
-
-if(!confirm('Replace your current programme with the revised four-day plan? Your workout history and start date will be retained. Export a backup first if you want to keep custom exercises.'))return;
-
-let fresh=defaults();
-
-fresh.plan.forEach(p=>{
-let old=state.plan.find(x=>x.name===p.name&&x.gym===p.gym);
-
-p.ex.forEach(e=>{
-let match=old?.ex.find(x=>x.name===e.name&&x.body===e.body);
-if(match)e.id=match.id
-})
-});
-
-state.plan=fresh.plan;
-state.equipment[1]=fresh.equipment[1];
-state.programmeRevision=2;
-
-save();
-render()
-}
-
-function render(){
-
-$('nav').innerHTML=['Home','Workout','History','Progress','Plan','Settings'].map(t=>`
-<button class="${tab===t?'active':''}" onclick="go('${t}')">${t}</button>
-`).join('');
-
-let h='';
-
-if(tab==='Home'){
-
-let recent=state.history.filter(x=>monday(x.date)===monday(date()));
-
-h=`
-<small>TRAINING BLOCK</small>
-<h1>Week ${week()}${week()<=12?' of 12':''}</h1>
-
-<p class="muted">
-${week()<=2?'Return to training · 3–4 reps in reserve':week()===12?'Recovery week · lighter effort':'Build consistency · 2–3 reps in reserve'}
-</p>
-
-<div class="stats">
-<section>
-<small>This week</small>
-<div class="big">${recent.length}/4</div>
-</section>
-
-<section>
-<small>Total sessions</small>
-<div class="big">${state.history.length}</div>
-</section>
-</div>
-
-${state.draft?btn('Resume workout',"go('Workout')"):''}
-
-<h2 style="margin-top:20px">Your week</h2>
-`+state.plan.map((p,i)=>`
-<section>
-<small>${days[p.day]} · ${esc(state.gyms[p.gym])}</small>
-<h2>${esc(p.name)}</h2>
-<p>${p.ex.length} exercises · ${recent.some(x=>x.day===p.day)?'Completed this week':'45–60 min'}</p>
-${btn('Start workout',`start(${i})`)}
-</section>
-`).join('')
-}
-
-if(tab==='Workout'){
-
-let d=state.draft;
-
-h=!d?
-'<h1>No active workout</h1>'+btn('Choose workout',"go('Home')"):
-`
-<h1>${esc(d.name)}</h1>
-<div class="timer" id="timer">Rest timer ready</div>
-<p class="muted">Warm up for 5–10 minutes and perform lighter practice sets. Stop if you experience pain.</p>
-`+d.ex.map((e,i)=>`
-<section>
-<h2>${esc(e.name)}</h2>
-<p>${e.logs.length} sets × ${e.min}–${e.max} reps · ${e.rest}s rest</p>
-<p class="muted">${esc(e.msg)}</p>
-
-<small>Weight kg / Reps / Reps in reserve / Done</small>
-
-${e.logs.map((s,j)=>`
-<div class="row">
-<span>${j+1}</span>
-
-${['w','r','rir'].map(k=>`
-<input
-aria-label="${k==='w'?'Weight':k==='r'?'Reps':'Reps in reserve'}"
-type="number"
-min="0"
-step="${k==='w'?'0.25':'1'}"
-value="${esc(s[k])}"
-${e.body&&k==='w'?'disabled':''}
-onchange="update(${i},${j},'${k}',this.value)">
-`).join('')}
-
-<input
-aria-label="Complete set"
-type="checkbox"
-${s.done?'checked':''}
-onchange="complete(${i},${j},this.checked)">
-</div>
-`).join('')}
-
-<label>
-<input type="checkbox"
-${e.pain?'checked':''}
-onchange="state.draft.ex[${i}].pain=this.checked;save()">
-Pain or discomfort: stop this exercise
-</label>
-</section>
-`).join('')+
-btn('Finish workout','finish()')+
-btn('Discard workout','discard()',true)
-}
-
-if(tab==='History'){
-
-h='<h1>Workout history</h1>'+
-
-(state.history.length?
-
-state.history.slice().reverse().map(x=>`
-<section>
-<small>${esc(x.date)} · ${esc(state.gyms[x.gym])}</small>
-<h2>${esc(x.name)}</h2>
-<p>${x.minutes} min</p>
-
-${x.ex.map(e=>`
-<p>
-${esc(e.name)}:
-${e.logs.filter(s=>s.done).map(s=>`${s.w} kg × ${s.r}`).join(', ')||'Skipped'}
-</p>
-`).join('')}
-
-${btn('Delete session',`removeHistory('${x.id}')`,true)}
-</section>
-`).join(''):
-
-'<p>No sessions recorded yet.</p>')
-}
-
-if(tab==='Progress'){
-
-let groups={};
-
-state.history.forEach(h=>h.ex.forEach(e=>{
-let s=e.logs.filter(x=>x.done);
-
-if(!s.length)return;
-
-let key=h.gym+':'+e.id;
-
-(groups[key]??={
-name:e.name,
-gym:h.gym,
-body:e.body,
-points:[]
-}).points.push({
-date:h.date,
-v:Math.max(...s.map(x=>e.body?+x.r:+x.w))
-})
-}));
-
-h='<h1>Progress</h1><p class="muted">Highest completed working weight per session (reps for bodyweight exercises).</p>'+
-
-Object.values(groups).map(g=>{
-
-let max=Math.max(1,...g.points.map(p=>p.v));
-
-let pts=g.points.map((p,i)=>
-`${20+i*260/Math.max(1,g.points.length-1)},${105-p.v/max*85}`
-).join(' ');
-
-return `
-<section>
-<small>${esc(state.gyms[g.gym])}</small>
-<h2>${esc(g.name)}</h2>
-<div class="big">${g.points.at(-1).v} ${g.body?'reps':'kg'}</div>
-
-<svg viewBox="0 0 300 120" role="img" aria-label="Progress chart">
-
-<polyline points="${pts}" fill="none" stroke="#85b0ff" stroke-width="3"/>
-
-${pts.split(' ').map(p=>{
-let [x,y]=p.split(',');
-return `<circle cx="${x}" cy="${y}" r="4" fill="#85b0ff"/>`
-}).join('')}
-
-</svg>
-
-<small>
-Best: ${max===1&&g.points.every(p=>p.v===0)?0:Math.max(...g.points.map(p=>p.v))} · ${g.points.length} sessions
-</small>
-</section>
-`
-}).join('');
-
-if(!Object.keys(groups).length)
-h+='<p>Complete a workout to see your progress.</p>'
-}
-
-if(tab==='Plan'){
-
-h=`
-<h1>Edit programme</h1>
-
-${btn('Load revised gym programme','applyRevisedPlan()',true)}
-
-<p class="muted">Changes apply to future sessions. Replacing an exercise creates a separate progress history.</p>
-`+
-
-state.plan.map((p,i)=>`
-
-<section>
-
-<h2>${esc(p.name)}</h2>
-
-<label>
-Day
-<select onchange="state.plan[${i}].day=+this.value;save()">
-
-${days.map((d,j)=>`
-<option value="${j}" ${p.day===j?'selected':''}>${d}</option>
-`).join('')}
-
-</select>
-</label>
-
-<label>
-Gym
-<select onchange="state.plan[${i}].gym=+this.value;save()">
-
-${state.gyms.map((g,j)=>`
-<option value="${j}" ${p.gym===j?'selected':''}>${esc(g)}</option>
-`).join('')}
-
-</select>
-</label>
-
-${p.ex.map((e,j)=>`
-
-<section>
-
-<label>
-Exercise
-<input type="text"
-value="${esc(e.name)}"
-onchange="rename(${i},${j},this.value)">
-</label>
-
-<div class="row">
-
-${[
-['sets','Sets'],
-['min','Min reps'],
-['max','Max reps'],
-['rest','Rest sec'],
-['inc','Increase kg']
-].map(([k,l])=>`
-
-<label>
-${l}<br>
-
-<input type="number"
-min="${k==='inc'?0:1}"
-step="${k==='inc'?.25:1}"
-value="${e[k]}"
-onchange="edit(${i},${j},'${k}',this.value)">
-</label>
-
-`).join('')}
-
-</div>
-
-<label>
-<input type="checkbox"
-${e.body?'checked':''}
-onchange="state.plan[${i}].ex[${j}].body=this.checked;save()">
-Bodyweight
-</label>
-
-${btn('Move up',`move(${i},${j})`,true)}
-${btn('Remove',`removeEx(${i},${j})`,true)}
-
-</section>
-
-`).join('')}
-
-${btn('Add exercise',`add(${i})`)}
-
-</section>
-
-`).join('')
-}
-
-if(tab==='Settings'){
-
-h=`
-
-<h1>Settings · v1.1</h1>
-
-<section>
-
-<h2>Training block</h2>
-
-<label>
-Start date
-<input type="date"
-value="${esc(state.start)}"
-onchange="if(this.value){state.start=this.value;save()}">
-</label>
-
-</section>
-
-<section>
-
-<h2>Gym equipment</h2>
-
-${state.gyms.map((g,i)=>`
-
-<label>
-Gym name
-<input type="text"
-value="${esc(g)}"
-onchange="state.gyms[${i}]=this.value;save()">
-</label>
-
-<label>
-Available equipment
-<input type="text"
-value="${esc(state.equipment[i])}"
-onchange="state.equipment[${i}]=this.value;save()">
-</label>
-
-`).join('')}
-
-<small>Equipment notes are for reference; update exercises in Plan.</small>
-
-</section>
-
-<section>
-
-<h2>Backup and restore</h2>
-
-<p>Records stay in this browser. Export regularly, especially before changing devices or clearing browser data.</p>
-
-${btn('Export JSON','backup()')}
-
-<label>
-Restore backup
-<input type="file"
-accept=".json,application/json"
-onchange="restore(this.files[0])">
-</label>
-
-</section>
-
-`
-}
-
-$('main').innerHTML=h;
-
-tick()
-}
-
-function update(i,j,k,v){
-let s=state.draft.ex[i].logs[j];
-
-s[k]=v===''?'':Number(v);
-s.done=false;
-
-save();
-render()
-}
-
-function complete(i,j,v){
-
-let e=state.draft.ex[i],s=e.logs[j];
-
-if(v&&(
-e.pain||
-s.w===''||
-s.r===''||
-s.rir===''||
-s.w<0||
-s.r<1||
-s.rir<0||
-!Number.isInteger(s.r)||
-!Number.isInteger(s.rir)
-)){
-alert('Check weight, reps, effort and pain before completing.');
-render();
-return
-}
-
-s.done=v;
-
-if(v)timerEnd=Date.now()+e.rest*1000;
-
-save();
-tick()
-}
-
-function tick(){
-
-let el=$('timer');
-
-if(el){
-
-let s=Math.max(0,Math.ceil((timerEnd-Date.now())/1000));
-
-el.textContent=s?
-`Rest: ${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`:
-'Rest timer ready'
-
-}
-}
-
-setInterval(tick,500);
-
-function finish(){
-
-let d=state.draft;
-
-if(!d.ex.some(e=>e.logs.some(s=>s.done))){
-alert('Complete at least one set.');
-return
-}
-
-if(!confirm('Save completed sets and finish workout?'))return;
-
-state.history.push({
-...d,
-id:crypto.randomUUID(),
-minutes:Math.max(1,Math.round((Date.now()-d.started)/60000))
-});
-
-state.draft=null;
-
-save();
-go('Home')
-}
-
-function discard(){
-
-if(confirm('Discard unfinished workout?')){
-state.draft=null;
-save();
-go('Home')
-}
-}
-
-function removeHistory(id){
-
-if(confirm('Delete this session?')){
-state.history=state.history.filter(h=>h.id!==id);
-save();
-render()
-}
-}
-
-function rename(i,j,v){
-
-if(v.trim()){
-
-let e=state.plan[i].ex[j];
-
-if(e.name!==v.trim()){
-e.name=v.trim();
-e.id=crypto.randomUUID();
-save()
-}
-}
-
-render()
-}
-
-function edit(i,j,k,v){
-
-let e=state.plan[i].ex[j],n=Number(v);
-
-if(
-v!==''&&
-Number.isFinite(n)&&
-n>=(k==='inc'?0:1)&&
-(k==='inc'||Number.isInteger(n))&&
-n<=(k==='sets'?10:k==='rest'?600:100)
-){
-
-e[k]=n;
-
-if(e.min>e.max){
-if(k==='min')e.max=n;
-else e.min=n
-}
-
-save()
-}
-
-render()
-}
-
-function move(i,j){
-
-if(j>0){
-
-let a=state.plan[i].ex;
-
-[a[j-1],a[j]]=[a[j],a[j-1]];
-
-save();
-render()
-}
-}
-
-function removeEx(i,j){
-
-if(confirm('Remove exercise from future workouts?')){
-
-state.plan[i].ex.splice(j,1);
-
-save();
-render()
-}
-}
-
-function add(i){
-
-state.plan[i].ex.push(make('New exercise',8,12));
-
-save();
-render()
-}
-
-function backup(){
-
-let a=document.createElement('a');
-
-a.href=URL.createObjectURL(
-new Blob(
-[JSON.stringify(state,null,2)],
-{type:'application/json'}
-)
-);
-
-a.download='trainlog-'+date()+'.json';
-
-a.click();
-
-setTimeout(()=>URL.revokeObjectURL(a.href),1000)
-}
-
-async function restore(f){
-
-if(!f)return;
-
-try{
-
-let x=JSON.parse(await f.text());
-
-if(
-x.version!==1||
-!Array.isArray(x.plan)||
-!Array.isArray(x.history)||
-!Array.isArray(x.gyms)||
-!Array.isArray(x.equipment)||
-!x.plan.every(p=>
-Array.isArray(p.ex)&&
-p.ex.every(e=>
-typeof e.name==='string'&&
-Number.isInteger(e.sets)&&
-e.sets>0&&
-e.sets<=10
-)
-)||
-!x.history.every(h=>
-Array.isArray(h.ex)&&
-h.ex.every(e=>Array.isArray(e.logs))
-)
-)throw Error();
-
-if(confirm('Replace current records with this backup?')){
-
-state=x;
-
-save();
-go('Home')
-}
-
-}catch{
-alert('Invalid backup file.')
-}
-}
-
-render();
-
-if('serviceWorker'in navigator)
-navigator.serviceWorker.register('./sw.js').catch(()=>{});
+'use strict';
+const KEY='trainlog-v1', days=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+const uid=()=>crypto.randomUUID(), $=id=>document.getElementById(id), esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const date=(d=new Date())=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+const parse=d=>new Date(d+'T12:00:00'), monday=d=>{let x=parse(d);x.setDate(x.getDate()-(x.getDay()+6)%7);return date(x)}, fmt=n=>Number(n).toLocaleString('en-GB',{maximumFractionDigits:2});
+// Exercise definitions: name, muscle, equipment, min reps, max reps, sets, rest, increment, technique, alternatives, bodyweight.
+const catalogue=[
+['Barbell bench press','Chest','Barbell',8,12,3,150,2.5,'Feet planted, shoulder blades stable, lower with control. Use safeties or a spotter.',['Machine chest press','Dumbbell bench press']],
+['Incline dumbbell press','Chest','Dumbbells',8,12,3,120,1,'Use a modest incline. Lower evenly and press without bouncing.',['Machine chest press','Dumbbell bench press']],
+['Pec deck fly','Chest','Pec deck',10,12,3,75,2.5,'Keep elbows slightly bent. Bring arms together without overstretching.',['Cable chest fly']],
+['Seated shoulder press','Shoulders','Shoulder press',8,12,3,120,2.5,'Keep back supported and avoid arching. Press smoothly.',['Dumbbell shoulder press']],
+['Dumbbell lateral raise','Shoulders','Dumbbells',12,15,3,60,1,'Lead with elbows, raise to shoulder height and avoid swinging.',['Cable lateral raise']],
+['Triceps rope pushdown','Triceps','Cable',10,12,3,75,2.5,'Keep elbows by sides and extend without moving shoulders.',['Cable triceps pushdown']],
+['Cybex lat pulldown','Back','Cybex pulldown/row',8,12,3,120,2.5,'Pull elbows towards ribs, control the return and avoid leaning far back.',['Cybex seated row','Single-arm dumbbell row']],
+['Cybex seated row','Back','Cybex pulldown/row',10,12,3,120,2.5,'Keep torso stable. Pull elbows back without shrugging.',['Single-arm dumbbell row','Cable row']],
+['Single-arm dumbbell row','Back','Dumbbells',10,12,3,90,1,'Support yourself on a bench or stable surface; pull towards hip. Reps per side.',['Cybex seated row','Cable row']],
+['Cable face pull','Shoulders','Cable',12,15,3,60,2.5,'Pull towards face with elbows high; keep neck relaxed.',['Dumbbell reverse fly']],
+['Dumbbell bicep curl','Biceps','Dumbbells',10,12,3,75,1,'Keep elbows still. Curl without swinging.',['Hammer curl','Cable bicep curl']],
+['Hammer curl','Biceps','Dumbbells',10,12,3,60,1,'Keep palms facing each other and lower slowly.',['Dumbbell bicep curl']],
+['Goblet squat','Legs','Dumbbells',10,12,2,120,2,'Hold weight close to chest. Sit between hips and keep knees tracking over toes.',['Cybex leg extension']],
+['Dumbbell Romanian deadlift','Legs','Dumbbells',10,12,2,120,2,'Soft knees, hinge at hips, keep weights close and stop at comfortable depth.',['Cybex leg curl']],
+['Cybex leg curl','Legs','Cybex leg extension/curl',10,12,2,75,2.5,'Align knee with machine pivot; curl smoothly without lifting hips.',['Dumbbell Romanian deadlift']],
+['Standing calf raise','Legs','Bodyweight',12,15,2,60,0,'Use a stable support and rise and lower slowly.',['Weighted calf raise'],true],
+['Dead bug','Core','Mat',10,10,2,60,0,'Keep ribs and pelvis stable; move opposite arm and leg slowly. Reps per side.',['Bird dog'],true],
+['Machine chest press','Chest','Chest press',8,12,3,120,2.5,'Set handles at chest level; keep shoulders supported and press smoothly.',['Dumbbell bench press','Barbell bench press']],
+['Lat pulldown','Back','Lat pulldown',10,12,3,120,2.5,'Pull towards upper chest, driving elbows down. Avoid swinging.',['Seated cable row']],
+['Seated cable row','Back','Cable row',10,12,3,120,2.5,'Keep spine neutral and pull towards lower ribs.',['Single-arm dumbbell row']],
+['Reverse pec deck','Shoulders','Pec deck',12,15,3,75,2.5,'Move arms out and back without shrugging.',['Dumbbell reverse fly','Cable face pull']],
+['Cable bicep curl','Biceps','Cable',10,12,3,60,2.5,'Keep elbows close to sides and control both directions.',['Dumbbell bicep curl']],
+['Overhead triceps extension','Triceps','Cable',10,12,3,75,2.5,'Keep elbows steady and extend within a comfortable range.',['Triceps rope pushdown','Cable triceps pushdown']],
+['Dumbbell bench press','Chest','Dumbbells',8,12,3,120,1,'Set feet firmly; lower with control and press evenly.',['Machine chest press']],
+['Cable chest fly','Chest','Cable',10,12,3,75,2.5,'Soft elbows; bring hands together in an arc.',['Pec deck fly']],
+['Dumbbell shoulder press','Shoulders','Dumbbells',8,12,3,120,1,'Keep ribs down; press smoothly within comfortable range.',['Cybex shoulder press']],
+['Cable lateral raise','Shoulders','Cable',12,15,3,60,1,'Raise sideways with a slight elbow bend and control the return.',['Dumbbell lateral raise']],
+['Cable triceps pushdown','Triceps','Cable',10,12,3,75,2.5,'Keep elbows stationary at your sides.',['Triceps rope pushdown']],
+['Cable row','Back','Cable',10,12,3,90,2.5,'Brace gently and draw elbows back.',['Single-arm dumbbell row']],
+['Dumbbell reverse fly','Shoulders','Dumbbells',12,15,3,60,1,'Hinge slightly, lift arms outward without shrugging.',['Cable face pull']],
+['Cybex leg extension','Legs','Cybex leg extension/curl',10,12,2,75,2.5,'Align knees with pivot; extend in a controlled range.',['Goblet squat']],
+['Weighted calf raise','Legs','Dumbbells',12,15,2,60,1,'Hold a manageable load and rise slowly using support as needed.',['Standing calf raise']],
+['Bird dog','Core','Mat',10,10,2,60,0,'From hands and knees, extend opposite arm and leg without rotating. Reps per side.',['Dead bug'],true],
+['Cybex chest press','Chest','Cybex multi-press',8,12,3,120,2.5,'Set seat for chest-height handles and control the return.',['Dumbbell bench press']],
+['Cybex shoulder press','Shoulders','Cybex multi-press',8,12,3,120,2.5,'Adjust seat, keep back supported and press smoothly.',['Dumbbell shoulder press']]
+];
+const spec=name=>catalogue.find(c=>c[0]===name);
+function make(name,over={}){let c=spec(name);return {id:uid(),name,min:c?.[3]??8,max:c?.[4]??12,sets:c?.[5]??3,rest:c?.[6]??90,inc:c?.[7]??2.5,body:!!c?.[10],...over};}
+const routineDefs=[{day:1,name:'Push',gym:0,mins:'45–60 min',focus:'Chest, shoulders & triceps',names:['Barbell bench press','Incline dumbbell press','Pec deck fly','Seated shoulder press','Dumbbell lateral raise','Triceps rope pushdown']},{day:2,name:'Pull',gym:1,mins:'45–60 min',focus:'Back & biceps',names:['Cybex lat pulldown','Cybex seated row','Single-arm dumbbell row','Cable face pull','Dumbbell bicep curl','Hammer curl']},{day:3,name:'Legs, core & accessories',gym:1,mins:'35–45 min',focus:'Running support & recovery',names:['Goblet squat','Dumbbell Romanian deadlift','Cybex leg curl','Standing calf raise','Dead bug','Dumbbell lateral raise']},{day:4,name:'Upper body',gym:0,mins:'45–60 min',focus:'Chest, back, shoulders & arms',names:['Machine chest press','Lat pulldown','Seated cable row','Reverse pec deck','Cable bicep curl','Overhead triceps extension']}];
+const defaultEquipment=['Barbell, dumbbells, cable stations, chest press, shoulder press, pec deck, lat pulldown, cable row. Confirm machine availability on first visit.','Cybex Bravo cable trainer, Cybex lat pulldown/row, Cybex leg extension/curl, Cybex multi-press, dumbbells, kettlebells, bands, treadmill, rower, Arc Trainer, bike. Confirm attachments and machine settings.'];
+const defaultTargets={calories:2600,protein:160,annual:200,creatine:3,vitaminD:10,audiobook:'The Let Them Theory – Mel Robbins',books:12};
+function newPlan(old=[]){return routineDefs.map(({names,...p})=>({...p,ex:names.map(name=>{const match=old.filter(o=>o.gym===p.gym).flatMap(o=>o.ex).find(e=>e.name===name&&e.body===!!spec(name)?.[10]);return make(name,{...(match?{id:match.id}:{}),...(p.day===3&&name==='Dumbbell lateral raise'?{sets:2}:{})});})}));}
+function defaults(){return {version:1,revision:2,start:'2027-01-04',history:[],draft:null,gyms:['PureGym','Work gym'],equipment:[...defaultEquipment],plan:newPlan(),daily:{},targets:{...defaultTargets},theme:'dark'};}
+function upgrade(x){if(!x||x.version!==1||!Array.isArray(x.plan)||!Array.isArray(x.history)||!Array.isArray(x.gyms)||!Array.isArray(x.equipment)||x.gyms.length<2||!x.plan.every(p=>p&&Number.isInteger(p.gym)&&p.gym>=0&&p.gym<x.gyms.length&&Array.isArray(p.ex)&&p.ex.every(e=>e&&typeof e.id==='string'&&typeof e.name==='string'&&Number.isInteger(e.sets)&&e.sets>=1&&e.sets<=10&&Number.isInteger(e.min)&&Number.isInteger(e.max)&&e.min>=1&&e.max>=e.min&&Number.isFinite(e.rest)&&Number.isFinite(e.inc)))||!x.history.every(validSession)||(x.draft&&!validSession(x.draft)))throw Error('Invalid backup');
+ if(x.revision!==2){x.legacyPlan=x.plan; x.plan=newPlan(x.plan);x.gyms[0]='PureGym';x.equipment=[...defaultEquipment];x.previousStart=x.start;x.start='2027-01-04';x.revision=2;x.upgraded=true;}x.daily=x.daily&&typeof x.daily==='object'&&!Array.isArray(x.daily)?x.daily:{};x.targets={...defaultTargets,...x.targets};for(const k of ['calories','protein','annual','creatine','vitaminD','books'])if(!Number.isFinite(x.targets[k])||x.targets[k]<0)x.targets[k]=defaultTargets[k];x.theme=x.theme==='light'?'light':'dark';return x;}
+function validSession(h){return h&&Array.isArray(h.ex)&&typeof h.date==='string'&&Number.isInteger(h.gym)&&h.ex.every(e=>e&&typeof e.id==='string'&&typeof e.name==='string'&&Array.isArray(e.logs)&&e.logs.every(s=>s&&typeof s==='object'&&['w','r','rir'].every(k=>s[k]===''||Number.isFinite(s[k]))));}
+let state,loadError=false;try{let raw=localStorage.getItem(KEY);state=raw?upgrade(JSON.parse(raw)):defaults();}catch{state=defaults();loadError=true;}
+let tab='Home', selectedDate=date(),progressKey='',notice='';
+function save(){if(loadError){alert('Existing storage could not be read. Export raw storage from Settings before resetting.');return false;}try{localStorage.setItem(KEY,JSON.stringify(state));return true}catch{alert('Storage failed. Export a backup in Settings.');return false;}}
+function go(t){tab=t;render();window.scrollTo(0,0)}
+function btn(label,action,secondary=false,extra=''){return `<button class="${secondary?'secondary':''} ${extra}" onclick="${action}">${label}</button>`;}
+const trainingWeek=()=>Math.max(0,Math.round((parse(monday(date()))-parse(monday(state.start)))/604800000)+1);
+const sessionsWeek=()=>state.history.filter(h=>monday(h.date)===monday(date()));
+function prior(e,g){return state.history.slice().reverse().filter(h=>h.gym===g).flatMap(h=>h.ex).find(x=>x.id===e.id&&x.logs.some(s=>s.done));}
+function target(e,g){let p=prior(e,g), s=p?.logs.filter(x=>x.done)||[],w=s[0]?.w??'';if(e.body)return {w:0,msg:'Bodyweight · controlled reps'};if(!s.length)return {w:'',msg:'Choose a comfortable starting weight'};if(e.inc>0&&!p.pain&&s.length>=e.sets&&s.every(x=>x.w===w&&x.r>=e.max&&x.rir>=2))return {w:+w+e.inc,msg:'Suggested increase: only if recovered and technique is good'};return {w,msg:p.pain?'Previous discomfort: review before repeating':'Repeat your weight and build reps'};}
+function plannedSets(e){return trainingWeek()<=2?Math.min(e.sets,2):e.sets;}
+function draftExercise(e,g){let t=target(e,g),p=prior(e,g),last=p?.logs.filter(s=>s.done)||[];return {...e,msg:t.msg,pain:false,logs:Array.from({length:plannedSets(e)},(_,i)=>({w:e.body?0:t.w,r:e.min,rir:3,done:false,previous:last[i]?`${fmt(last[i].w)} × ${last[i].r}`:''}))};}
+function start(i){if(state.draft)return go('Workout');let p=state.plan[i];state.draft={name:p.name,gym:p.gym,day:p.day,date:date(),started:Date.now(),timerEnd:0,ex:p.ex.map(e=>draftExercise(e,p.gym))};save();go('Workout');}
+function volume(h){return h.ex.reduce((a,e)=>a+e.logs.filter(s=>s.done&&!e.body).reduce((v,s)=>v+Number(s.w)*Number(s.r),0),0)}
+function setCount(h){return h.ex.reduce((a,e)=>a+e.logs.filter(s=>s.done).length,0)}
+const gym=g=>esc(state.gyms[g]||'Gym');
+function render(){document.documentElement.dataset.theme=state.theme;let tabs=[['Home','⌂'],['Workout','▣'],['History','◷'],['Progress','↗'],['Plan','☷'],['Daily','✓']];$('nav').innerHTML=tabs.map(([t,i])=>`<button aria-label="${t}" class="${tab===t?'active':''}" onclick="go('${t}')"><span>${i}</span>${t}</button>`).join('');let h='';if(loadError)h='<div class="warning">Existing storage could not be read. Go to Settings to export the original data.</div>';if(notice)h+=`<div class="notice">${esc(notice)}</div>`;if(tab==='Home')h+=home();if(tab==='Workout')h+=workout();if(tab==='History')h+=history();if(tab==='Progress')h+=progress();if(tab==='Plan')h+=plan();if(tab==='Daily')h+=daily();if(tab==='Settings')h+=settings();$('main').innerHTML=h;tick();}
+function home(){let w=sessionsWeek(),year=date().slice(0,4),yearCount=state.history.filter(h=>h.date.startsWith(year)).length,today=state.plan.findIndex(p=>p.day===new Date().getDay()),next=today>=0?today:state.plan.findIndex(p=>p.day>new Date().getDay());if(next<0)next=0;let p=state.plan[next];return `<div class="eyebrow">YOUR TRAINING BLOCK</div><h1>Training dashboard</h1><p class="muted">${trainingWeek()===0?'Programme begins '+esc(state.start):'Week '+trainingWeek()} · Upper-body priority</p>${state.upgraded?`<div class="notice">Your 2027 programme is ready. Existing history and active sessions were retained. Your previous plan is available in Settings. ${btn('Dismiss','state.upgraded=false;save();render()',true)}</div>`:''}<div class="stats"><section><small>This week</small><div class="big">${w.length}<small class="inline"> / 4</small></div><div class="track"><i style="width:${Math.min(100,w.length/4*100)}%"></i></div></section><section><small>${year} sessions</small><div class="big">${yearCount}<small class="inline"> / ${state.targets.annual}</small></div><div class="track"><i style="width:${Math.min(100,yearCount/Math.max(1,state.targets.annual)*100)}%"></i></div></section></div><section class="hero"><small>${state.draft?'WORKOUT IN PROGRESS':today>=0?'TODAY’S ROUTINE':'NEXT ROUTINE'}</small><h2>${esc(state.draft?.name||p.name)}</h2><p>${state.draft?gym(state.draft.gym):`${days[p.day]} · ${gym(p.gym)} · ${esc(p.mins||'45–60 min')}`}</p>${state.draft?btn('Resume workout',"go('Workout')",false,'full'):btn('Start workout',`start(${next})`,false,'full')}</section><h2 class="section-title">Your week</h2>${state.plan.map((p,i)=>`<section class="routine"><div><small>${days[p.day]} · ${gym(p.gym)}</small><h2>${esc(p.name)}</h2><p class="muted">${esc(p.focus||'')} · ${p.ex.length} exercises</p>${w.some(x=>x.day===p.day)?'<span class="done-label">Completed this week</span>':''}</div>${btn('Start',`start(${i})`,true)}</section>`).join('')}<section><h2>Before you train</h2><p>Start Traditional Strength Training on Apple Watch, play your audiobook, then log your sets here. Save here and finish the watch workout so it can sync to Strava.</p><p class="muted">Apple Health and Strava are managed independently. No automatic sync from TrainLog.</p></section><section><h2>Daily targets</h2><div class="stats mini"><div><small>Calories</small><strong>${fmt(state.targets.calories)} kcal</strong></div><div><small>Protein</small><strong>${fmt(state.targets.protein)} g</strong></div></div>${btn('Daily habits',"go('Daily')",true,'full')}</section>`;}
+function workout(){let d=state.draft;if(!d)return `<h1>No active workout</h1>${btn('Choose workout',"go('Home')")}`;let total=d.ex.reduce((n,e)=>n+e.logs.length,0);return `<small>${gym(d.gym)} · ${esc(d.date)}</small><h1>${esc(d.name)}</h1><div class="workbar"><div><small>Elapsed</small><strong id="elapsed">0:00</strong></div><div><small>Sets done</small><strong id="completed">${setCount(d)}/${total}</strong></div><button onclick="finish()">Finish</button></div><div class="timer"><div><small>REST TIMER</small><strong id="timer">Ready</strong></div><div class="timer-actions">${btn('−15','adjustTimer(-15)',true)}${btn('Skip','adjustTimer(0,true)',true)}${btn('+15','adjustTimer(15)',true)}</div></div><p class="muted">Warm up for 5–10 minutes. Start with manageable weights and leave 2–3 reps in reserve. Stop painful exercises.</p>${d.ex.map((e,i)=>exerciseCard(e,i)).join('')}${btn('Finish and save workout','finish()',false,'full')}${btn('Discard workout','discard()',true,'full')}`;}
+function exerciseCard(e,i){let c=spec(e.name),p=prior(e,state.draft.gym),pb=state.history.filter(h=>h.gym===state.draft.gym).flatMap(h=>h.ex).filter(x=>x.id===e.id).flatMap(x=>x.logs.filter(s=>s.done));let best=pb.length?Math.max(...pb.map(s=>e.body?s.r:s.w)):null;return `<section class="exercise" id="ex-${i}"><small>${i+1} · ${esc(c?.[1]||'Custom exercise')} · ${esc(c?.[2]||'')}</small><h2>${esc(e.name)}</h2><p class="muted">${e.logs.length} sets × ${e.min}–${e.max} reps · ${e.rest}s rest</p><p class="hint">${esc(e.msg||'')}${best!==null?` · PB ${fmt(best)} ${e.body?'reps':'kg'}`:''}</p><details><summary>Technique & alternatives</summary><p>${esc(c?.[8]||'Use a controlled, comfortable range of movement.')}</p><a href="https://www.strengthlog.com/exercise-directory/" target="_blank" rel="noopener noreferrer">Exercise demonstration library (online)</a><div class="subrow"><select id="sub-${i}" aria-label="Alternative exercise"><option value="">Choose alternative</option>${alternatives(e,state.draft.gym).map(n=>`<option>${esc(n)}</option>`).join('')}</select>${btn('Swap',`swap(${i})`,true)}</div></details><div class="set-grid heading"><span>Set</span><span>Last</span><span>kg</span><span>Reps</span><span>RIR</span><span>Done</span></div>${e.logs.map((s,j)=>`<div class="set-grid ${s.done?'set-done':''}" id="set-${i}-${j}"><span>${j+1}</span><span class="previous">${esc(s.previous||((p?.logs.filter(x=>x.done)[j])?`${p.logs.filter(x=>x.done)[j].w}×${p.logs.filter(x=>x.done)[j].r}`:'•'))}</span>${['w','r','rir'].map(k=>`<input aria-label="${k==='w'?'Weight in kg':k==='r'?'Repetitions':'Reps in reserve'} set ${j+1}" type="number" inputmode="${k==='w'?'decimal':'numeric'}" min="0" step="${k==='w'?'any':'1'}" value="${esc(s[k])}" ${e.body&&k==='w'?'disabled':''} oninput="update(${i},${j},'${k}',this.value)">`).join('')}<button class="check ${s.done?'checked':''}" aria-label="${s.done?'Undo':'Complete'} set ${j+1}" aria-pressed="${!!s.done}" onclick="complete(${i},${j})">✓</button></div>`).join('')}<div class="subrow">${btn('+ Set',`addSet(${i})`,true)}${btn('− Set',`dropSet(${i})`,true)}${btn('Move up',`moveDraft(${i})`,true)}</div><label class="checkline"><input type="checkbox" ${e.pain?'checked':''} onchange="state.draft.ex[${i}].pain=this.checked;save()"> Pain or discomfort: stop this exercise</label><details><summary>Exercise notes</summary><textarea aria-label="Exercise notes" oninput="state.draft.ex[${i}].notes=this.value;save()">${esc(e.notes||'')}</textarea></details></section>`;}
+function alternatives(e,g){const allowed=g===1?['Dumbbells','Cable','Cybex pulldown/row','Cybex multi-press','Cybex leg extension/curl','Bodyweight','Mat']:null;return [...new Set([...(spec(e.name)?.[9]||[]),...catalogue.filter(c=>c[1]===spec(e.name)?.[1]).map(c=>c[0])])].filter(n=>n!==e.name&&(!allowed||allowed.includes(spec(n)?.[2])));}
+function findExercise(name,g){return state.plan.filter(p=>p.gym===g).flatMap(p=>p.ex).find(e=>e.name===name)||state.history.slice().reverse().filter(h=>h.gym===g).flatMap(h=>h.ex).find(e=>e.name===name)||make(name);}
+function refreshExercise(i){let el=$('ex-'+i);if(el)el.outerHTML=exerciseCard(state.draft.ex[i],i);tick();}
+function update(i,j,k,v){let s=state.draft.ex[i].logs[j];s[k]=v===''?'':Number(v);if(s.done){s.done=false;let el=$(`set-${i}-${j}`);el.classList.remove('set-done');let b=el.querySelector('button');b.classList.remove('checked');b.setAttribute('aria-pressed','false');b.setAttribute('aria-label',`Complete set ${j+1}`);}save();tick();}
+function complete(i,j){let e=state.draft.ex[i],s=e.logs[j];if(!s.done&&(e.pain||s.w===''||!Number.isFinite(s.w)||s.w<0||!Number.isInteger(s.r)||s.r<1||!Number.isInteger(s.rir)||s.rir<0)){alert('Check weight, reps, effort and discomfort before completing this set.');return;}s.done=!s.done;if(s.done)state.draft.timerEnd=Date.now()+e.rest*1000;save();let el=$(`set-${i}-${j}`);el.classList.toggle('set-done',s.done);let b=el.querySelector('button');b.classList.toggle('checked',s.done);b.setAttribute('aria-pressed',s.done);b.setAttribute('aria-label',`${s.done?'Undo':'Complete'} set ${j+1}`);tick();}
+function adjustTimer(s,skip=false){let d=state.draft;if(!d)return;d.timerEnd=skip?0:Math.max(Date.now(),(Math.max(Date.now(),d.timerEnd||0)+s*1000));save();tick();}
+function tick(){let d=state.draft;if(!d)return;let seconds=Math.max(0,Math.ceil(((d.timerEnd||0)-Date.now())/1000));if($('timer'))$('timer').textContent=seconds?`${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`:'Ready';let elapsed=Math.max(0,Math.floor((Date.now()-d.started)/1000));if($('elapsed'))$('elapsed').textContent=`${Math.floor(elapsed/60)}:${String(elapsed%60).padStart(2,'0')}`;if($('completed'))$('completed').textContent=`${setCount(d)}/${d.ex.reduce((n,e)=>n+e.logs.length,0)}`;}
+function addSet(i){let e=state.draft.ex[i];if(e.logs.length>=10)return;let last=e.logs.at(-1);e.logs.push({w:last?.w??'',r:last?.r??e.min,rir:3,done:false});save();refreshExercise(i);}
+function dropSet(i){let e=state.draft.ex[i];if(e.logs.length<=1)return;if(e.logs.at(-1).done&&!confirm('Remove this completed set?'))return;e.logs.pop();save();refreshExercise(i);}
+function swap(i){let n=$('sub-'+i).value,d=state.draft;if(!n||!alternatives(d.ex[i],d.gym).includes(n))return;if(d.ex[i].logs.some(s=>s.done)&&!confirm('Replace this exercise and its logged sets?'))return;let existing=findExercise(n,d.gym),e=make(n,{id:existing.id,sets:d.ex[i].sets});d.ex[i]=draftExercise(e,d.gym);save();refreshExercise(i);}
+function moveDraft(i){if(i<1)return;let a=state.draft.ex;[a[i-1],a[i]]=[a[i],a[i-1]];save();render();$('ex-'+(i-1))?.scrollIntoView({block:'center'});}
+function finish(){let d=state.draft;if(!d||!setCount(d)){alert('Complete at least one set.');return;}if(!confirm('Save completed sets and finish this workout?'))return;const saved={...d,id:d.editingId||uid(),minutes:d.editingId?(d.minutes||1):Math.max(1,Math.round((Date.now()-d.started)/60000))};delete saved.editingId;if(d.editingId){let i=state.history.findIndex(h=>h.id===d.editingId);if(i>=0)state.history[i]=saved;else state.history.push(saved);}else state.history.push(saved);state.draft=null;save();notice='Workout saved. Finish your Apple Watch workout for Strava.';go('Home');}
+function discard(){if(confirm('Discard this unfinished workout?')){state.draft=null;save();go('Home');}}
+function history(){return `<h1>Workout history</h1><p class="muted">Your completed sessions and exercise records.</p>${btn('Export CSV','csv()',true)}${state.history.length?state.history.slice().reverse().map((h,i)=>`<section><small>${esc(h.date)} · ${gym(h.gym)}</small><h2>${esc(h.name)}</h2><p class="muted">${fmt(h.minutes||0)} min · ${setCount(h)} sets · ${fmt(volume(h))} kg logged volume</p><details><summary>View sets</summary>${h.ex.map(e=>`<p><strong>${esc(e.name)}</strong><br>${e.logs.filter(s=>s.done).map(s=>`${e.body?'':fmt(s.w)+' kg × '}${fmt(s.r)} reps`).join(' · ')||'Skipped'}${e.notes?`<br><small>${esc(e.notes)}</small>`:''}</p>`).join('')}</details>${btn('Edit session',`editHistory(${state.history.length-1-i})`,true)}${btn('Delete',`removeHistory(${state.history.length-1-i})`,true)}</section>`).join(''):'<section>No sessions recorded yet.</section>'}`;}
+function editHistory(i){if(state.draft){alert('Finish the active workout first.');return;}let h=state.history[i];if(!h||!confirm('Reopen this workout for editing? The original will remain until you save changes.'))return;state.draft={...structuredClone(h),editingId:h.id,started:Date.now()-(h.minutes||1)*60000,timerEnd:0};save();go('Workout');}
+function removeHistory(i){if(confirm('Delete this session?')){state.history.splice(i,1);save();render();}}
+function progress(){let w=sessionsWeek(),groups={};state.history.forEach(h=>h.ex.forEach(e=>{let s=e.logs.filter(x=>x.done);if(!s.length)return;let key=h.gym+':'+e.id;(groups[key]??={name:e.name,gym:h.gym,body:e.body,points:[]}).points.push({date:h.date,v:Math.max(...s.map(x=>e.body?+x.r:+x.w))});}));let keys=Object.keys(groups);if(!keys.includes(progressKey))progressKey=keys[0]||'';let g=groups[progressKey],muscles={};state.plan.forEach(p=>p.ex.forEach(e=>{let k=spec(e.name)?.[1]||'Other';muscles[k]=(muscles[k]||0)+e.sets}));let body=Object.entries(state.daily).filter(([d,x])=>Number(x.weight)>0).sort(([a],[b])=>a.localeCompare(b));return `<h1>Progress</h1><div class="stats"><section><small>Weekly sets</small><div class="big">${w.reduce((n,h)=>n+setCount(h),0)}</div></section><section><small>Logged volume (kg)</small><div class="big">${fmt(w.reduce((n,h)=>n+volume(h),0))}</div></section></div><p class="muted">Volume uses recorded load × reps, with dumbbell weight per hand and unilateral reps per side. Compare like for like; machine loads are not interchangeable.</p><section><h2>Strength progression</h2>${g?`<select aria-label="Select exercise" onchange="progressKey=this.value;render()">${keys.map(k=>`<option value="${esc(k)}" ${k===progressKey?'selected':''}>${esc(groups[k].name)} · ${gym(groups[k].gym)}</option>`).join('')}</select><div class="stats mini"><div><small>Latest</small><strong>${fmt(g.points.at(-1).v)} ${g.body?'reps':'kg'}</strong></div><div><small>Best</small><strong>${fmt(Math.max(...g.points.map(p=>p.v)))} ${g.body?'reps':'kg'}</strong></div></div>${chart(g.points.map(p=>p.v))}<small>${esc(g.points[0].date)} to ${esc(g.points.at(-1).date)} · ${g.points.length} sessions</small>`:'<p>Complete a session to see exercise history and personal bests.</p>'}</section><section><h2>Planned weekly sets</h2>${Object.entries(muscles).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<div class="barlabel"><span>${esc(k)}</span><span>${v}</span></div><div class="track"><i style="width:${v/Math.max(1,...Object.values(muscles))*100}%"></i></div>`).join('')}<small>Primary muscle group only. Warm-up sets and running excluded.</small></section><section><h2>Body weight</h2>${body.length?`<div class="big">${fmt(body.at(-1)[1].weight)} kg</div>${chart(body.map(([d,x])=>+x.weight))}`:'<p>Log your weekly weight in Daily.</p>'}</section>`;}
+function chart(vals){let low=Math.min(...vals),high=Math.max(...vals),range=high-low||1,pts=vals.map((v,i)=>[vals.length===1?150:20+i*260/Math.max(1,vals.length-1),high===low?60:100-(v-low)/range*80]);return `<svg class="chart" viewBox="0 0 300 120" role="img" aria-label="Chart from ${fmt(vals[0])} to ${fmt(vals.at(-1))}"><path d="M20 20H280 M20 60H280 M20 100H280" stroke="currentColor" opacity=".15"/><polyline points="${pts.map(p=>p.join(',')).join(' ')}" fill="none" stroke="var(--accent)" stroke-width="3" stroke-linejoin="round"/>${pts.map(([x,y])=>`<circle cx="${x}" cy="${y}" r="3.5" fill="var(--accent)"/>`).join('')}</svg>`;}
+function plan(){return `<h1>Training programme</h1><p class="muted">Four location-specific routines. Two working sets per exercise in the first two weeks. Edit as equipment and recovery allow.</p>${state.plan.map((p,i)=>`<section><small>${days[p.day]} · ${gym(p.gym)}</small><h2>${esc(p.name)}</h2><details><summary>Routine settings</summary><label>Name<input type="text" value="${esc(p.name)}" onchange="state.plan[${i}].name=this.value.trim()||state.plan[${i}].name;save();render()"></label><label>Day<select onchange="state.plan[${i}].day=+this.value;save();render()">${days.map((d,j)=>`<option value="${j}" ${p.day===j?'selected':''}>${d}</option>`).join('')}</select></label><label>Gym<select onchange="changeGym(${i},+this.value)">${state.gyms.map((g,j)=>`<option value="${j}" ${p.gym===j?'selected':''}>${esc(g)}</option>`).join('')}</select></label></details>${p.ex.map((e,j)=>`<details class="plan-ex"><summary>${esc(e.name)} <small>${e.sets} × ${e.min}–${e.max}</small></summary><label>Exercise<input type="text" value="${esc(e.name)}" onchange="rename(${i},${j},this.value)"></label><div class="edit-grid">${[['sets','Sets'],['min','Min reps'],['max','Max reps'],['rest','Rest sec'],['inc','Increase kg']].map(([k,l])=>`<label>${l}<input type="number" inputmode="${k==='inc'?'decimal':'numeric'}" min="${k==='inc'?0:1}" step="${k==='inc'?'any':1}" value="${e[k]}" onchange="edit(${i},${j},'${k}',this.value)"></label>`).join('')}</div><label class="checkline"><input type="checkbox" ${e.body?'checked':''} onchange="state.plan[${i}].ex[${j}].body=this.checked;state.plan[${i}].ex[${j}].id=uid();save()"> Bodyweight</label><div class="subrow">${btn('Move up',`move(${i},${j})`,true)}${btn('Remove',`removeEx(${i},${j})`,true)}</div></details>`).join('')}<div class="subrow"><select id="add-${i}" aria-label="Add exercise"><option value="">Choose exercise</option>${catalogue.filter(c=>p.gym!==1||['Dumbbells','Cable','Cybex pulldown/row','Cybex multi-press','Cybex leg extension/curl','Bodyweight','Mat'].includes(c[2])).map(c=>`<option>${esc(c[0])}</option>`).join('')}<option value="custom">Custom exercise</option></select>${btn('Add',`add(${i})`)}</div></section>`).join('')}`;}
+function changeGym(i,g){if(!confirm('Change gym? Exercise availability may differ; review the routine.'))return render();state.plan[i].gym=g;save();render();}
+function rename(i,j,v){let e=state.plan[i].ex[j];if(v.trim()&&v.trim()!==e.name){e.name=v.trim();e.id=uid();save();}render();}
+function edit(i,j,k,v){let e=state.plan[i].ex[j],n=Number(v);if(v!==''&&Number.isFinite(n)&&n>=(k==='inc'?0:1)&&(k==='inc'||Number.isInteger(n))&&n<=(k==='sets'?10:k==='rest'?600:100)){e[k]=n;if(e.min>e.max){if(k==='min')e.max=n;else e.min=n;}save();}}
+function move(i,j){if(j>0){let a=state.plan[i].ex;[a[j-1],a[j]]=[a[j],a[j-1]];save();render();}}
+function removeEx(i,j){if(confirm('Remove this exercise from future workouts?')){state.plan[i].ex.splice(j,1);save();render();}}
+function add(i){let p=state.plan[i],n=$('add-'+i).value;if(!n)return;if(n==='custom')n=prompt('Exercise name')?.trim();if(!n)return;let e=findExercise(n,p.gym);p.ex.push(make(n,{id:e.id}));save();render();}
+const habits=[['creatine','Creatine (if medically approved)'],['vitaminD','Vitamin D'],['water','Hydration'],['nutrition','Nutrition logged in MyFitnessPal'],['tea','Finished eating around 6pm, if adequately fuelled'],['audible','Audible during training'],['recovery','Prioritised sleep & recovery']];
+function daily(){let d=state.daily[selectedDate]||{},t=state.targets;return `<h1>Daily check-in</h1><p class="muted">Keep MyFitnessPal as your food diary. Enter daily totals here only if you want a local record.</p><label>Date<input type="date" value="${esc(selectedDate)}" onchange="if(this.value){selectedDate=this.value;render()}"></label><div class="stats"><section><small>Calories</small><div class="big">${fmt(t.calories)}</div><input aria-label="Calories consumed" type="number" inputmode="numeric" min="0" placeholder="Optional total" value="${esc(d.calories??'')}" onchange="dailySet('calories',this.value,true)"></section><section><small>Protein (g)</small><div class="big">${fmt(t.protein)}</div><input aria-label="Protein consumed" type="number" inputmode="numeric" min="0" placeholder="Optional total" value="${esc(d.protein??'')}" onchange="dailySet('protein',this.value,true)"></section></div><section><h2>Daily habits</h2><p class="muted">${t.creatine} g creatine (if approved) and ${t.vitaminD} µg vitamin D in the morning, unless advised otherwise. Protein shakes as needed. Flex meal timing to support recovery.</p>${habits.map(([k,l])=>`<label class="habit checkline"><input type="checkbox" ${d[k]?'checked':''} onchange="dailySet('${k}',this.checked)"><span>${esc(l)}</span></label>`).join('')}</section><section><h2>Body measurements</h2><label>Weight (kg)<input type="number" inputmode="decimal" min="0" step="0.1" value="${esc(d.weight??'')}" placeholder="Weekly" onchange="dailySet('weight',this.value,true)"></label><label>Waist (cm)<input type="number" inputmode="decimal" min="0" step="0.1" value="${esc(d.waist??'')}" placeholder="Monthly" onchange="dailySet('waist',this.value,true)"></label><label>Notes<textarea oninput="dailySet('notes',this.value)">${esc(d.notes||'')}</textarea></label><small>Monitor energy, recovery and gut tolerance. Progress photos can stay in your private photo library.</small></section><section><h2>Personal development</h2><label>Current audiobook<input type="text" value="${esc(t.audiobook)}" onchange="state.targets.audiobook=this.value;save()"></label><p class="muted">Aim for ${t.books} audiobooks per year. Capture useful lessons in Apple Notes.</p></section>`;}
+function dailySet(k,v,num=false){let d=state.daily[selectedDate]??={};if(num){if(v===''){delete d[k];}else if(Number.isFinite(+v)&&+v>=0)d[k]=+v;}else d[k]=v;save();}
+function settings(){return `<h1>Settings</h1><section><h2>Training block</h2><label>Start date<input type="date" value="${esc(state.start)}" onchange="if(this.value){state.start=this.value;save()}"></label><label>Annual session target<input type="number" min="1" value="${state.targets.annual}" onchange="settingNumber('annual',this.value)"></label><label>Appearance<select onchange="state.theme=this.value;save();render()"><option value="dark" ${state.theme==='dark'?'selected':''}>Dark</option><option value="light" ${state.theme==='light'?'selected':''}>Light</option></select></label></section><section><h2>Nutrition targets</h2>${[['calories','Daily calories'],['protein','Daily protein (g)'],['creatine','Creatine (g, if approved)'],['vitaminD','Vitamin D (µg)'],['books','Annual audiobook target']].map(([k,l])=>`<label>${l}<input type="number" min="0" inputmode="decimal" value="${state.targets[k]}" onchange="settingNumber('${k}',this.value)"></label>`).join('')}<p class="muted">Review calorie and protein targets with progress and recovery. Follow medical advice for supplements.</p></section><section><h2>Gym equipment</h2>${state.gyms.map((g,i)=>`<label>Gym name<input type="text" value="${esc(g)}" onchange="state.gyms[${i}]=this.value;save()"></label><label>Available equipment<textarea oninput="state.equipment[${i}]=this.value;save()">${esc(state.equipment[i])}</textarea></label>`).join('')}<small>Equipment notes are editable. Built-in work gym substitutions use the identified equipment list; verify availability before use.</small></section><section><h2>Data & privacy</h2><p>Data is stored on this device in this browser. No account, server database or cloud sync. Back up regularly and before clearing Safari data.</p>${btn('Export JSON backup','backup()')}${btn('Export workout CSV','csv()',true)}<label>Restore JSON backup<input type="file" accept=".json,application/json" onchange="restore(this.files[0])"></label>${state.legacyPlan?btn('Restore previous programme','restorePlan()',true):''}${loadError?btn('Export original storage','rawBackup()',true)+btn('Reset unreadable storage','resetStorage()',true):''}</section><section><h2>Install on iPhone</h2><p>Open TrainLog in Safari, use Share → Add to Home Screen. Open online once before using offline. Keep your existing installation and URL when updating.</p><small>TrainLog v2.0 · GitHub Pages · No subscription</small></section>`;}
+function settingNumber(k,v){if(v!==''&&Number.isFinite(+v)&&+v>=0&&(k!=='annual'||+v>0)){state.targets[k]=+v;save();}}
+function download(content,name,type){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([content],{type}));a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),2000);}
+function backup(){download(JSON.stringify(state,null,2),'trainlog-'+date()+'.json','application/json');}
+function rawBackup(){download(localStorage.getItem(KEY)||'','trainlog-original-'+date()+'.json','application/json');}
+function resetStorage(){if(confirm('Reset unreadable storage? Export the original data first.')){loadError=false;state=defaults();save();go('Home');}}
+async function restore(f){if(!f)return;try{let x=upgrade(JSON.parse(await f.text()));if(confirm('Replace all current records with this backup? Export your current records first.')){state=x;loadError=false;save();go('Home');}}catch{alert('Invalid or incompatible TrainLog backup. Current records unchanged.');}}
+function restorePlan(){if(confirm('Restore previous programme? Workout history will be retained.')){let p=state.plan;state.plan=state.legacyPlan;state.legacyPlan=p;save();go('Plan');}}
+function csv(){const quote=v=>'"'+String(v??'').replace(/^[=+\-@\t\r]/,"'$&").replace(/"/g,'""')+'"';let rows=[['Date','Gym','Workout','Exercise','Set','Weight kg','Reps','RIR','Bodyweight','Minutes','Notes']];state.history.forEach(h=>h.ex.forEach(e=>e.logs.forEach((s,j)=>{if(s.done)rows.push([h.date,state.gyms[h.gym],h.name,e.name,j+1,s.w,s.r,s.rir,e.body?'yes':'no',h.minutes,e.notes||'']);})));download(rows.map(r=>r.map(quote).join(',')).join('\r\n'),'trainlog-workouts-'+date()+'.csv','text/csv');}
+if(!loadError)save();render();setInterval(tick,500);if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
